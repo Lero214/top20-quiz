@@ -47,11 +47,14 @@ async function until(fn, label, ms = 3000) {
 (async () => {
   // ---- pure matching checks ----
   const { matchAnswer, parseQuestions } = require('../match');
-  // the real questions file must be well-formed
+  // the placeholder questions file must be well-formed
   const real = parseQuestions(fs.readFileSync(path.join(__dirname, '..', 'questions.txt'), 'utf8'));
   assert.ok(real.length >= 1, 'questions.txt has questions');
-  real.forEach((q, i) => assert.strictEqual(q.answers.length, 20, `questions.txt question ${i + 1} "${q.category}" needs 20 answers`));
-  console.log(`✓ questions.txt: ${real.length} questions, 20 answers each`);
+  real.forEach((q, i) => {
+    assert.ok(q.answers.length >= 1 && q.answers.length <= 20, `questions.txt question ${i + 1} "${q.category.da}" needs 1-20 answers`);
+    assert.ok(q.category.en, `questions.txt question ${i + 1} has an English text`);
+  });
+  console.log(`✓ questions.txt: ${real.length} questions, Danish + English`);
   const qs = parseQuestions(fs.readFileSync(FIXTURE, 'utf8'));
   const A = qs[0].answers;
   const cases = [
@@ -60,7 +63,17 @@ async function until(fn, label, ms = 3000) {
   ];
   for (const [txt, want] of cases) assert.strictEqual(matchAnswer(txt, A).rank, want, `match "${txt}"`);
   assert.strictEqual(matchAnswer('Rusia', A).fuzzy, true);
-  console.log(`✓ matching (${cases.length} cases)`);
+  // shared places, top 18, Danish/English names, "contains" words
+  const T = qs[5].answers;
+  assert.strictEqual(T.length, 18);
+  assert.deepStrictEqual([T[15].label, T[15].points, T[17].label, T[17].points, T[14].label, T[14].points], ['16–18', 18, '16–18', 18, '15', 15]);
+  assert.deepStrictEqual(T[0].name, { da: 'Æble', en: 'Apple' });
+  assert.deepStrictEqual(T[9].name, { da: 'Mango', en: 'Mango' });
+  const tcases = [['Apple', 1], ['æble', 1], ['aeble', 1], ['Strawberry', 16], ['jordbær', 16], ['friske blåbær', 18], ['wild blueberries', 18], ['Kiwi', 15], ['blåbærtærte', 18], ['Durian', null]];
+  for (const [txt, want] of tcases) assert.strictEqual(matchAnswer(txt, T).rank, want, `match "${txt}"`);
+  assert.strictEqual(matchAnswer('wild blueberries', T).fuzzy, true, 'contains-matches are flagged for the host');
+  assert.strictEqual(qs[5].notes.en[0], 'English note');
+  console.log(`✓ matching (${cases.length + tcases.length} cases, shared places, top 18, DA/EN names)`);
 
   // ---- live game ----
   await startServer();
@@ -69,6 +82,7 @@ async function until(fn, label, ms = 3000) {
   const bad = client(() => ({ role: 'host', pin: 'nope' }));
   await until(() => host.last && screen.last, 'host + screen state');
   assert.strictEqual(host.last.phase, 'lobby');
+  assert.strictEqual(screen.last.lang, 'da', 'Danish by default');
   assert.strictEqual((await call(bad, 'next')).ok, false, 'wrong PIN cannot control the game');
 
   const names = ['Neurons', 'Coil Crew', 'MagPros', 'Team Pulse', 'Copenhagen', 'Farum FC', 'Brainwaves', 'Tesla Ten', 'Late Comers'];
@@ -117,14 +131,15 @@ async function until(fn, label, ms = 3000) {
   const slot = (r) => screen.last.slots[r - 1];
   assert.deepStrictEqual(slot(20).teams, ['Neurons']);
   assert.deepStrictEqual(slot(19).teams.sort(), ['Brainwaves', 'Coil Crew']);
-  assert.strictEqual(slot(19).name, 'Peru');
+  assert.strictEqual(slot(19).name.da, 'Peru');
+  assert.strictEqual(slot(19).label, '19');
   assert.strictEqual(slot(2).name, null, 'unpicked answers stay hidden during reveal');
   assert.ok(screen.last.misses.some((m) => m.team === 'Late Comers' && m.text === null));
   assert.strictEqual(teams[0].last.phase, 'reveal');
   assert.strictEqual(teams[0].last.score, null, 'no spoiler on phones during reveal');
 
   await call(host, 'next'); // full list
-  await until(() => screen.last.phase === 'full' && slot(2).name === 'Canada', 'full list');
+  await until(() => screen.last.phase === 'full' && slot(2).name && slot(2).name.en === 'Canada', 'full list');
   await until(() => teams[0].last.result && teams[0].last.result.points === 20, 'phone result');
   assert.strictEqual(teams[2].last.result.points, 1);
   assert.strictEqual(teams[8].last.result.none, true);
@@ -138,6 +153,14 @@ async function until(fn, label, ms = 3000) {
   assert.strictEqual(lb[1].place, 2);
   assert.strictEqual(lb[2].place, 2, 'ties share a place');
   console.log('✓ reveal, full list and scoreboard correct (20 for Chad, 19 for Peru, ties shared)');
+
+  // ---- language switch (host only) ----
+  assert.strictEqual((await call(bad, 'lang', { lang: 'en' })).ok, false, 'only the host switches language');
+  assert.ok((await call(host, 'lang', { lang: 'en' })).ok);
+  await until(() => screen.last.lang === 'en' && teams[0].last.lang === 'en' && host.last.lang === 'en', 'everyone gets English');
+  assert.ok((await call(host, 'lang', { lang: 'da' })).ok);
+  await until(() => screen.last.lang === 'da' && teams[0].last.lang === 'da', 'back to Danish');
+  console.log('✓ DA/EN switch reaches the big screen and the phones');
 
   // ---- phone reconnect + server restart mid-game ----
   teams[1].disconnect();
@@ -156,9 +179,24 @@ async function until(fn, label, ms = 3000) {
   for (let q = 1; q < total; q++) {
     await call(host, 'next');
     await until(() => host.last.phase === 'question' && host.last.q === q, 'question ' + (q + 1));
-    const last = qs[q].answers[19].name;
+    const last = qs[q].answers[qs[q].answers.length - 1].name.da;
     assert.ok((await call(teams[5], 'submit', { text: last })).ok);
-    for (let k = 0; k < 3; k++) await call(host, 'next');
+    if (q === 5) {
+      assert.strictEqual(host.last.notes.da[0], 'Dansk note', 'host sees the notes of this question');
+      assert.strictEqual(screen.last.size, 18);
+      assert.strictEqual(screen.last.maxPoints, 18);
+      assert.ok((await call(teams[1], 'submit', { text: 'Strawberry' })).ok);
+      assert.ok((await call(teams[0], 'submit', { text: 'nogle blåbær' })).ok);
+      await until(() => sub(0) && sub(0).rank === 18 && sub(0).fuzzy, 'contains-match flagged');
+    }
+    for (let k = 0; k < 2; k++) await call(host, 'next');
+    if (q === 5) {
+      await until(() => teams[1].last.result && teams[1].last.result.label === '16–18', 'shared place on phone');
+      assert.deepStrictEqual([teams[1].last.result.points, teams[1].last.result.top, teams[1].last.result.name.en], [18, true, 'Strawberry']);
+      assert.deepStrictEqual([slot(16).label, slot(16).points, slot(18).teams.sort().join()], ['16–18', 18, 'Farum FC,Neurons']);
+      console.log('✓ top 18 with shared place 16–18: every answer in it scores 18');
+    }
+    await call(host, 'next');
     if (q === 1) {
       await until(() => screen.last.phase === 'scores' && screen.last.q === 1, 'scoreboard 2');
       const farum = screen.last.leaderboard.find((r) => r.name === 'Farum FC');
@@ -171,7 +209,8 @@ async function until(fn, label, ms = 3000) {
   await until(() => screen.last.phase === 'final', 'final');
   const fin = screen.last.leaderboard;
   assert.strictEqual(fin[0].name, 'Farum FC');
-  assert.strictEqual(fin[0].score, 4 + 20 * (total - 1));
+  const maxOf = (q) => Math.max(...q.answers.map((a) => a.points));
+  assert.strictEqual(fin[0].score, 4 + qs.slice(1).reduce((n, q) => n + maxOf(q), 0));
   await until(() => teams[5].last.phase === 'final' && teams[5].last.place === 1, 'winner phone');
   console.log(`✓ final: ${fin[0].name} wins with ${fin[0].score} points`);
 

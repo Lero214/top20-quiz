@@ -7,7 +7,8 @@
   "scripts": {
     "start": "node server.js",
     "test": "node test/simulate.js",
-    "demo": "node scripts/demo.js"
+    "demo": "node scripts/demo.js",
+    "check": "node scripts/check-questions.js"
   },
   "engines": {
     "node": ">=18"

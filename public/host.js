@@ -1,4 +1,4 @@
-/* Host controls: step through the game, fix matches, manage groups */
+/* Host controls: step through the game, fix matches, manage groups, pick the language */
 const PIN_KEY = 'top20.hostPin';
 const BACKUP_KEY = 'top20.backup';
 const ls = {
@@ -10,15 +10,19 @@ let S = null;
 let restoreDismissed = false;
 let pendingTeams = false;
 
+applyLang('da');
+
 function onHello(res) {
   if (res && res.ok) {
     ls.set(PIN_KEY, pin);
     $('pinForm').hidden = true;
     $('main').hidden = false;
+    $('langBtns').hidden = false;
   } else {
     $('main').hidden = true;
+    $('langBtns').hidden = true;
     $('pinForm').hidden = false;
-    $('pinErr').textContent = pin ? 'Wrong PIN, try again.' : '';
+    $('pinErr').textContent = pin ? t('h.wrongPin') : '';
   }
 }
 const socket = connect(() => ({ role: 'host', pin }), render, onHello);
@@ -27,6 +31,12 @@ $('pinForm').addEventListener('submit', (e) => {
   e.preventDefault();
   pin = $('pinInput').value.trim();
   socket.emit('hello', { role: 'host', pin }, onHello);
+});
+
+// DA / EN: sets the big screen, this page and every phone that has not picked its own language
+$('langBtns').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-lang]');
+  if (b) socket.emit('lang', { lang: b.dataset.lang });
 });
 
 /* ---------- links ---------- */
@@ -47,8 +57,8 @@ let busy = false;
 function go(event) {
   if (busy) return;
   if (event === 'next' && S && S.phase === 'question') {
-    const missing = S.teams.filter((t) => !t.sub).length;
-    if (missing && !confirm(`${missing} group${missing > 1 ? 's have' : ' has'} not answered yet. Lock the answers anyway?`)) return;
+    const missing = S.teams.filter((x) => !x.sub).length;
+    if (missing && !confirm(t('h.notAnsweredQ', missing))) return;
   }
   busy = true;
   setTimeout(() => { busy = false; }, 400); // no accidental double steps
@@ -59,7 +69,7 @@ $('backBtn').addEventListener('click', () => go('back'));
 // Presenter clickers send PageDown/PageUp or arrow keys
 document.addEventListener('keydown', (e) => {
   if ($('main').hidden || /INPUT|SELECT|TEXTAREA/.test((document.activeElement || {}).tagName)) return;
-  if (['ArrowRight', 'PageDown'].includes(e.key)) { e.preventDefault(); if (S && S.nextLabel) go('next'); }
+  if (['ArrowRight', 'PageDown'].includes(e.key)) { e.preventDefault(); if (S && S.next) go('next'); }
   if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); if (S && S.canBack) go('back'); }
 });
 
@@ -72,12 +82,12 @@ $('subs').addEventListener('change', (e) => {
 $('subs').addEventListener('click', (e) => {
   const b = e.target.closest('[data-remove]');
   if (!b) return;
-  if (confirm(`Remove group "${b.dataset.name}"? Their points are removed too.`)) socket.emit('removeTeam', { teamId: b.dataset.remove });
+  if (confirm(t('h.removeQ', b.dataset.name))) socket.emit('removeTeam', { teamId: b.dataset.remove });
 });
 $('subs').addEventListener('focusout', () => setTimeout(() => { if (pendingTeams && S) renderTeams(S); }, 0));
 
 $('resetBtn').addEventListener('click', () => {
-  if (!confirm('Reset the game? All groups and points are cleared and questions.txt is read again.')) return;
+  if (!confirm(t('h.resetQ'))) return;
   ls.set(BACKUP_KEY, null);
   restoreDismissed = true;
   socket.emit('reset');
@@ -85,9 +95,9 @@ $('resetBtn').addEventListener('click', () => {
 
 /* ---------- backup / restore after a server restart ---------- */
 function describeStep(step, total) {
-  if (!step) return 'in the lobby';
-  if (step > total * 4) return 'at the final results';
-  return `at question ${Math.floor((step - 1) / 4) + 1}`;
+  if (!step) return t('h.inLobby');
+  if (step > total * 4) return t('h.atFinal');
+  return t('h.atQ', Math.floor((step - 1) / 4) + 1);
 }
 function handleBackup(s) {
   if (!s.pristine) {
@@ -100,7 +110,7 @@ function handleBackup(s) {
   try { b = JSON.parse(ls.get(BACKUP_KEY) || 'null'); } catch (_) { b = null; }
   const usable = b && b.teams && Object.keys(b.teams).length && b.questionsHash === s.questionsHash;
   if (usable && !restoreDismissed) {
-    $('restoreText').textContent = `The server restarted and the game was cleared. This browser kept a copy (${Object.keys(b.teams).length} groups, ${describeStep(b.step, s.total)}). Restore it?`;
+    $('restoreText').textContent = t('h.restoreText', { n: Object.keys(b.teams).length, where: describeStep(b.step, s.total) });
     $('restore').hidden = false;
   } else {
     $('restore').hidden = true;
@@ -109,7 +119,7 @@ function handleBackup(s) {
 $('restoreYes').addEventListener('click', () => {
   let b = null;
   try { b = JSON.parse(ls.get(BACKUP_KEY) || 'null'); } catch (_) { b = null; }
-  socket.emit('restore', { backup: b }, (res) => { if (!res || !res.ok) alert((res && res.error) || 'Could not restore.'); });
+  socket.emit('restore', { backup: b }, (res) => { if (!res || !res.ok) alert((res && res.error) || t('h.cantRestore')); });
 });
 $('restoreNo').addEventListener('click', () => {
   restoreDismissed = true;
@@ -118,45 +128,49 @@ $('restoreNo').addEventListener('click', () => {
 });
 
 /* ---------- rendering ---------- */
-const PHASE = { lobby: 'Lobby', question: 'Groups are answering', reveal: 'Revealing on screen', full: 'Full list on screen', scores: 'Scoreboard on screen', final: 'Final results' };
-
 function hintFor(s) {
   const n = s.teams.length;
-  const answered = s.teams.filter((t) => t.sub).length;
+  const answered = s.teams.filter((x) => x.sub).length;
   switch (s.phase) {
-    case 'lobby': return `${n} group${n === 1 ? '' : 's'} joined. Explain the rules, then start question 1.`;
-    case 'question': return `${answered} of ${n} groups answered. Check the "Counts as" column, then lock and reveal.`;
-    case 'reveal': return 'Answers pop up one by one on the big screen. You can still fix a match.';
-    case 'full': return 'The whole top 20 is on the big screen now.';
-    case 'scores': return 'The scoreboard is on the big screen.';
-    case 'final': return 'The winner is on the big screen. 🎉';
+    case 'lobby': return t('hint.lobby', n);
+    case 'question': return t('hint.question', { a: answered, n });
+    case 'reveal': return t('hint.reveal');
+    case 'full': return t('hint.full');
+    case 'scores': return t('hint.scores');
+    case 'final': return t('hint.final');
     default: return '';
   }
 }
+const nextText = (n) => (!n ? t('next.none') : n.phase === 'question' ? t('next.question', n.q + 1) : t('next.' + n.phase));
+// The other language in grey, so answers typed in either language are easy to spot
+const both = (x) => {
+  const other = LANG === 'da' ? x.en : x.da;
+  return esc(L(x)) + (other && other !== L(x) ? ` <span class="alt">${esc(other)}</span>` : '');
+};
 
 function renderTeams(s) {
   const a = document.activeElement;
   if (a && a.closest && a.closest('#subs') && a.tagName === 'SELECT') { pendingTeams = true; return; }
   pendingTeams = false;
   const showAns = s.q >= 0 && !['lobby', 'final'].includes(s.phase);
-  $('teamsTitle').textContent = `Groups (${s.teams.length})`;
+  $('teamsTitle').textContent = t('h.groups', s.teams.length);
   $('noTeams').hidden = s.teams.length > 0;
-  let html = s.teams.length ? `<tr><th>Group</th>${showAns ? '<th>Answer</th><th>Counts as</th>' : ''}<th></th></tr>` : '';
-  for (const t of s.teams) {
-    html += `<tr><td><span class="dot ${t.online ? 'on' : ''}" title="${t.online ? 'online' : 'offline'}"></span>${esc(t.name)}</td>`;
+  let html = s.teams.length ? `<tr><th>${t('h.thGroup')}</th>${showAns ? `<th>${t('h.thAnswer')}</th><th>${t('h.thCounts')}</th>` : ''}<th></th></tr>` : '';
+  for (const x of s.teams) {
+    html += `<tr><td><span class="dot ${x.online ? 'on' : ''}"></span>${esc(x.name)}</td>`;
     if (showAns) {
-      if (t.sub) {
-        const opts = ['<option value="">✗ Not on the list</option>']
-          .concat(s.answers.map((x, i) => `<option value="${i + 1}" ${t.sub.rank === i + 1 ? 'selected' : ''}>${i + 1}. ${esc(x)}</option>`))
+      if (x.sub) {
+        const opts = [`<option value="">✗ ${t('notOnList')}</option>`]
+          .concat(s.answers.map((ans, i) => `<option value="${i + 1}" ${x.sub.rank === i + 1 ? 'selected' : ''}>${esc(ans.label)}. ${esc(L(ans.name))} (${ans.points})</option>`))
           .join('');
-        const cls = t.sub.rank ? (t.sub.fuzzy ? 'fuzzy' : '') : 'miss';
-        html += `<td>${esc(t.sub.text)}${t.sub.fuzzy ? '<span class="tag">typo?</span>' : ''}${t.sub.manual ? '<span class="tag">fixed</span>' : ''}</td>`;
-        html += `<td><select data-team="${t.id}" class="${cls}">${opts}</select></td>`;
+        const cls = x.sub.rank ? (x.sub.fuzzy ? 'fuzzy' : '') : 'miss';
+        html += `<td>${esc(x.sub.text)}${x.sub.fuzzy ? `<span class="tag">${t('h.check')}</span>` : ''}${x.sub.manual ? `<span class="tag">${t('h.fixed')}</span>` : ''}</td>`;
+        html += `<td><select data-team="${x.id}" class="${cls}">${opts}</select></td>`;
       } else {
-        html += '<td class="empty">waiting…</td><td></td>';
+        html += `<td class="empty">${t('h.waitingAns')}</td><td></td>`;
       }
     }
-    html += `<td style="text-align:right"><button class="x" title="Remove group" data-remove="${t.id}" data-name="${esc(t.name)}">✕</button></td></tr>`;
+    html += `<td style="text-align:right"><button class="x" title="${t('h.remove')}" data-remove="${x.id}" data-name="${esc(x.name)}">✕</button></td></tr>`;
   }
   $('subs').innerHTML = html;
 }
@@ -166,31 +180,43 @@ function renderAnswers(s) {
   $('answersCard').hidden = !visible;
   if (!visible) return;
   const by = {};
-  s.teams.forEach((t) => { if (t.sub && t.sub.rank) (by[t.sub.rank] = by[t.sub.rank] || []).push(t.name); });
-  $('answerList').innerHTML = s.answers.map((x, i) => {
+  s.teams.forEach((x) => { if (x.sub && x.sub.rank) (by[x.sub.rank] = by[x.sub.rank] || []).push(x.name); });
+  $('answerList').innerHTML = s.answers.map((ans, i) => {
     const who = by[i + 1];
-    return `<li class="${who ? 'taken' : ''} ${i + 1 === s.answers.length ? 'is20' : ''}"><span class="n">${i + 1}</span>
-      <span>${esc(x)}${who ? ` <span class="who">← ${who.map(esc).join(', ')}</span>` : ''}</span></li>`;
+    return `<li class="${who ? 'taken' : ''} ${ans.points === s.maxPoints ? 'is20' : ''}"><span class="n">${esc(ans.label)}</span>
+      <span>${both(ans.name)}${who ? ` <span class="who">← ${who.map(esc).join(', ')}</span>` : ''}</span></li>`;
   }).join('');
+}
+
+function renderNotes(s) {
+  const notes = s.notes ? (s.notes[LANG] && s.notes[LANG].length ? s.notes[LANG] : s.notes.da) : [];
+  $('notesCard').hidden = !notes.length;
+  $('notesTitle').textContent = ['lobby', 'final'].includes(s.phase) ? t('h.notesGeneral') : t('h.notes');
+  $('notesList').innerHTML = notes.map((n) => `<li>${esc(n)}</li>`).join('');
 }
 
 function renderBoard(s) {
   $('hboard').innerHTML = s.leaderboard.length
     ? s.leaderboard.map((r) => `<li><span>${r.place}. ${esc(r.name)}</span><b>${r.score}${r.round != null ? ` <small>(+${r.round})</small>` : ''}</b></li>`).join('')
-    : '<li class="empty">No groups yet</li>';
+    : `<li class="empty">${t('h.noGroupsShort')}</li>`;
 }
 
 function render(s) {
   S = s;
+  if (s.lang !== LANG) applyLang(s.lang);
   handleBackup(s);
-  $('phaseLabel').textContent = ['lobby', 'final'].includes(s.phase) ? PHASE[s.phase] : `Question ${s.q + 1} of ${s.total} · ${PHASE[s.phase]}`;
-  $('hCat').textContent = s.category || (s.phase === 'lobby' ? 'Waiting for groups to join' : 'Game over');
+  const top = s.size !== 20 && s.q >= 0 ? ` · ${t('topN', s.size)}` : '';
+  $('phaseLabel').textContent = ['lobby', 'final'].includes(s.phase)
+    ? t('ph.' + s.phase)
+    : `${t('questionOf', { n: s.q + 1, total: s.total })}${top} · ${t('ph.' + s.phase)}`;
+  $('hCat').textContent = s.category ? L(s.category) : s.phase === 'lobby' ? t('h.waitingGroups') : t('h.gameOver');
   $('hint').textContent = hintFor(s);
-  $('nextBtn').textContent = s.nextLabel ? s.nextLabel + '  ▶' : 'Game over';
-  $('nextBtn').disabled = !s.nextLabel;
+  $('nextBtn').textContent = s.next ? nextText(s.next) + '  ▶' : nextText(null);
+  $('nextBtn').disabled = !s.next;
   $('backBtn').disabled = !s.canBack;
+  renderNotes(s);
   renderTeams(s);
   renderAnswers(s);
   renderBoard(s);
-  $('qInfo').textContent = `${s.total} questions loaded from questions.txt: ${s.categories.join(' · ')}`;
+  $('qInfo').textContent = t('h.qInfo', { n: s.total, list: s.categories.map((c, i) => `${i + 1}. ${L(c)}`).join(' · ') });
 }

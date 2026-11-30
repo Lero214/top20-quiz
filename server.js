@@ -14,7 +14,7 @@ const os = require('os');
 const crypto = require('crypto');
 const { Server } = require('socket.io');
 const QRCode = require('qrcode');
-const { parseQuestions, matchAnswer } = require('./match');
+const { parseQuiz, matchAnswer } = require('./match');
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST_PIN = String(process.env.HOST_PIN || '4720');
@@ -31,23 +31,28 @@ const BOOT_ID = crypto.randomBytes(6).toString('hex');
 /* ------------------------------------------------------------------ */
 
 let questions = [];
+let intro = { da: [], en: [] }; // general host notes
 let questionsHash = '';
 function loadQuestions() {
-  questions = parseQuestions(fs.readFileSync(QUESTIONS_FILE, 'utf8'));
+  ({ questions, intro } = parseQuiz(fs.readFileSync(QUESTIONS_FILE, 'utf8')));
   questionsHash = crypto.createHash('sha1').update(JSON.stringify(questions)).digest('hex').slice(0, 12);
   console.log(`Loaded ${questions.length} questions from ${QUESTIONS_FILE}`);
   questions.forEach((q, i) => {
-    if (q.answers.length !== 20) console.warn(`  ! Question ${i + 1} "${q.category}" has ${q.answers.length} answers (expected 20)`);
+    if (q.answers.length !== 20) console.log(`  Question ${i + 1} "${q.category.da}" is a top ${q.answers.length}`);
   });
 }
+const maxPoints = (q) => (q ? Math.max(...q.answers.map((a) => a.points)) : 20);
+const pointsFor = (qi, sub) => (sub && sub.rank && questions[qi] ? questions[qi].answers[sub.rank - 1].points : 0);
 
 /* ------------------------------------------------------------------ */
 /* Game state                                                          */
 /* ------------------------------------------------------------------ */
 // step 0 = lobby; for each question i: question, reveal, full list, scoreboard; then final.
-// subs[q][teamId] = { text, rank (1-20 or null), fuzzy, manual, at }
+// subs[q][teamId] = { text, rank (place on the list, 1-20, or null), fuzzy, manual, at }
+// lang = language of the big screen (and of phones that did not pick one): 'da' or 'en'
 
-const freshState = () => ({ questionsHash, step: 0, teams: {}, subs: {} });
+const LANGS = ['da', 'en'];
+const freshState = (lang = 'da') => ({ questionsHash, lang, step: 0, teams: {}, subs: {} });
 let state;
 
 function steps() {
@@ -84,7 +89,7 @@ function loadSavedState() {
     const saved = JSON.parse(fs.readFileSync(STATE_FILE, 'utf8'));
     if (saved && saved.questionsHash === questionsHash && saved.teams) {
       console.log(`Resumed saved game (${Object.keys(saved.teams).length} groups).`);
-      return { questionsHash, step: Number(saved.step) || 0, teams: saved.teams, subs: saved.subs || {} };
+      return { questionsHash, lang: LANGS.includes(saved.lang) ? saved.lang : 'da', step: Number(saved.step) || 0, teams: saved.teams, subs: saved.subs || {} };
     }
   } catch (_) { /* no saved game */ }
   return freshState();
@@ -97,8 +102,7 @@ function scoreboard() {
     let round = null;
     questions.forEach((_, i) => {
       if (!isRevealed(i)) return;
-      const s = state.subs[i] && state.subs[i][t.id];
-      const pts = s && s.rank ? s.rank : 0;
+      const pts = pointsFor(i, state.subs[i] && state.subs[i][t.id]);
       score += pts;
       if (i === c.q) round = pts;
     });
@@ -136,9 +140,11 @@ function baseInfo() {
   return {
     phase: c.phase,
     q: c.q,
+    lang: state.lang,
     total: questions.length,
-    category: q && c.phase !== 'lobby' ? q.category : null,
+    category: q && c.phase !== 'lobby' ? q.category : null, // { da, en }
     size: q ? q.answers.length : 20,
+    maxPoints: maxPoints(q),
   };
 }
 
@@ -152,7 +158,7 @@ function screenView() {
   let slots = null;
   let misses = null;
   if (q && ['question', 'reveal', 'full', 'scores'].includes(c.phase)) {
-    slots = q.answers.map((_, i) => ({ rank: i + 1, name: null, teams: [] }));
+    slots = q.answers.map((a, i) => ({ rank: i + 1, label: a.label, points: a.points, name: null, teams: [] }));
     if (c.phase !== 'question') {
       misses = [];
       for (const t of Object.values(state.teams)) {
@@ -178,7 +184,7 @@ function screenView() {
 
 function teamView(teamId) {
   const team = state.teams[teamId];
-  if (!team) return { phase: 'join' };
+  if (!team) return { phase: 'join', lang: state.lang };
   const c = cur();
   const q = c.q >= 0 ? questions[c.q] : null;
   const s = q && state.subs[c.q] ? state.subs[c.q][teamId] : null;
@@ -187,7 +193,10 @@ function teamView(teamId) {
   let result = null;
   if (q && ['full', 'scores'].includes(c.phase)) {
     if (!s) result = { none: true, points: 0 };
-    else if (s.rank) result = { rank: s.rank, name: q.answers[s.rank - 1].name, points: s.rank, text: s.text };
+    else if (s.rank) {
+      const a = q.answers[s.rank - 1];
+      result = { rank: s.rank, label: a.label, name: a.name, points: a.points, top: a.points === maxPoints(q), text: s.text };
+    }
     else result = { miss: true, points: 0, text: s.text };
   }
   return {
@@ -203,16 +212,10 @@ function teamView(teamId) {
   };
 }
 
-function nextLabel() {
+// What the Next button does (the host page words it in its language)
+function nextStep() {
   const n = steps()[state.step + 1];
-  if (!n) return null;
-  return {
-    question: `Start question ${n.q + 1}`,
-    reveal: 'Lock answers & reveal',
-    full: 'Show the full top 20',
-    scores: 'Show scoreboard',
-    final: 'Show final results',
-  }[n.phase];
+  return n ? { phase: n.phase, q: n.q } : null;
 }
 
 function hostView() {
@@ -224,12 +227,13 @@ function hostView() {
     bootId: BOOT_ID,
     questionsHash,
     categories: questions.map((x) => x.category),
-    answers: q ? q.answers.map((a) => a.name) : [],
+    answers: q ? q.answers.map((a) => ({ name: a.name, label: a.label, points: a.points })) : [],
+    notes: q && !['lobby', 'final'].includes(c.phase) ? q.notes : intro,
     teams: Object.values(state.teams).map((t) => ({
       id: t.id, name: t.name, online: onlineCount(t.id), sub: subs[t.id] || null,
     })),
     leaderboard: scoreboard(),
-    nextLabel: nextLabel(),
+    next: nextStep(),
     canBack: state.step > 0,
     pristine: isPristine(),
     backup: state,
@@ -248,7 +252,7 @@ function broadcast() {
     else if (role === 'team') {
       const id = s.data.teamId;
       if (id && !state.teams[id]) { s.leave('team:' + id); s.data.teamId = null; }
-      s.emit('state', s.data.teamId ? (tv[id] = tv[id] || teamView(id)) : { phase: 'join' });
+      s.emit('state', s.data.teamId ? (tv[id] = tv[id] || teamView(id)) : { phase: 'join', lang: state.lang });
     }
   }
 }
@@ -329,14 +333,14 @@ io.on('connection', (socket) => {
         broadcast();
       } else if (!socket.data.teamId) {
         reply(ack, { ok: false });
-        socket.emit('state', { phase: 'join' });
+        socket.emit('state', { phase: 'join', lang: state.lang });
       }
     }
   });
 
   socket.on('join', (msg, ack) => {
     const name = cleanName(msg && msg.name);
-    if (!name) return reply(ack, { ok: false, error: 'Please type a group name.' });
+    if (!name) return reply(ack, { ok: false, code: 'noName', error: 'Please type a group name.' });
     // Same name = same group (a second phone, or a phone that reloaded)
     let team = Object.values(state.teams).find((t) => t.name.toLowerCase() === name.toLowerCase());
     if (!team) {
@@ -354,17 +358,17 @@ io.on('connection', (socket) => {
     if (id) socket.leave('team:' + id);
     socket.data.teamId = null;
     reply(ack, { ok: true });
-    socket.emit('state', { phase: 'join' });
+    socket.emit('state', { phase: 'join', lang: state.lang });
     broadcast();
   });
 
   socket.on('submit', (msg, ack) => {
     const teamId = socket.data.teamId;
-    if (!teamId || !state.teams[teamId]) return reply(ack, { ok: false, error: 'Please join first.' });
+    if (!teamId || !state.teams[teamId]) return reply(ack, { ok: false, code: 'joinFirst', error: 'Please join first.' });
     const c = cur();
-    if (c.phase !== 'question') return reply(ack, { ok: false, error: 'Answers are locked.' });
+    if (c.phase !== 'question') return reply(ack, { ok: false, code: 'locked', error: 'Answers are locked.' });
     const text = String((msg && msg.text) || '').replace(/\s+/g, ' ').trim().slice(0, 80);
-    if (!text) return reply(ack, { ok: false, error: 'Type an answer first.' });
+    if (!text) return reply(ack, { ok: false, code: 'noAnswer', error: 'Type an answer first.' });
     const m = matchAnswer(text, questions[c.q].answers);
     state.subs[c.q] = state.subs[c.q] || {};
     state.subs[c.q][teamId] = { text, rank: m.rank, fuzzy: m.fuzzy, manual: false, at: Date.now() };
@@ -390,7 +394,15 @@ io.on('connection', (socket) => {
     broadcast();
   }));
 
-  // Host corrects a match: rank 1-20, or null = not on the list
+  // Language of the big screen (and the default for phones)
+  socket.on('lang', hostOnly((m, ack) => {
+    if (!LANGS.includes(m.lang)) return reply(ack, { ok: false, error: 'Unknown language' });
+    state.lang = m.lang;
+    reply(ack, { ok: true });
+    broadcast();
+  }));
+
+  // Host corrects a match: place on the list (1-20), or null = not on the list
   socket.on('override', hostOnly((m, ack) => {
     const q = Number(m.q);
     const sub = state.subs[q] && state.subs[q][m.teamId];
@@ -414,7 +426,7 @@ io.on('connection', (socket) => {
 
   socket.on('reset', hostOnly((_m, ack) => {
     loadQuestions(); // picks up edits to questions.txt
-    state = freshState();
+    state = freshState(state.lang);
     reply(ack, { ok: true });
     broadcast();
   }));
@@ -424,7 +436,7 @@ io.on('connection', (socket) => {
     const b = m.backup;
     if (!b || b.questionsHash !== questionsHash || !b.teams) return reply(ack, { ok: false, error: 'The backup does not match the current questions.' });
     if (!isPristine()) return reply(ack, { ok: false, error: 'A game is already running.' });
-    state = { questionsHash, step: Number(b.step) || 0, teams: b.teams, subs: b.subs || {} };
+    state = { questionsHash, lang: state.lang, step: Number(b.step) || 0, teams: b.teams, subs: b.subs || {} };
     reply(ack, { ok: true });
     broadcast();
   }));

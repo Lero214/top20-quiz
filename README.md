@@ -16,18 +16,30 @@ Groups answer from a phone, the big screen shows the 20 slots and pops each corr
 Game flow per question (the host presses **Next** each time): question → lock answers & reveal → show the full top 20 → scoreboard → next question … → final results.
 
 Tips for the host
+- **Danish or English:** the game starts in Danish. The **DA | EN** switch at the top of the host page changes the big screen, the host page and every phone that hasn't picked its own language. Each phone also has its own DA | EN switch.
+- The host page shows the quizmaster's notes for each question (traps, shared places, sources) and the general rules and tie-break question in the lobby and at the end.
 - Arrow keys or a presenter clicker (PageDown/PageUp) also work as Next/Back on the host page.
-- Small typos are accepted automatically (marked *typo?*). Use the **Counts as** drop-down to fix any match, even during the reveal.
+- Small typos are accepted automatically (marked *check?*). Use the **Counts as** drop-down to fix any match, even during the reveal.
 - Two phones with the same group name join the same group.
 - If the server restarts, the host page offers to restore the game.
 
 ## Questions
 
-Edit [`questions.txt`](questions.txt): a line starting with `#` is the question, then 20 answers from #1 to #20.
-Extra accepted spellings go after `|`, for example `United States | USA | US | America`.
+Edit [`questions.txt`](questions.txt) (the header explains everything):
+
+```
+# Danish question
+#EN English question
+> note for the host            (>EN = the English note)
+1. Danish name = English name | other accepted spelling | ~word
+16-20. Jordbær = Strawberry    (shared place: every answer in 16-20 scores 20 points)
+```
+
+Answers are accepted in both languages. `~word` accepts any answer that contains the word. A question can have fewer than 20 answers (a top 18).
+Check a file before using it: `npm run check -- path/to/questions.txt`, or try answers with `npm run check -- path/to/questions.txt 1 "Indien" "USA"`.
 **This repo is public, so the real questions never go in it.** `questions.txt` here holds placeholders only.
 Online: Render → the `top20-quiz` service → **Environment → Secret Files → Add** → file name `questions.txt`, paste the real questions (same format) → save. Render redeploys and the app uses that file instead.
-Locally: point the app at a private file with `QUESTIONS_FILE=C:patheal-questions.txt npm start`. After a change, press **Reset game** on the host page.
+Locally: point the app at a private file (PowerShell: `$env:QUESTIONS_FILE='C:/path/real-questions.txt'; npm start`). After a change, press **Reset game** on the host page.
 
 ## Run it
 

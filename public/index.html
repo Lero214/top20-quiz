@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="da">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -14,41 +14,45 @@
 <body class="team">
   <header class="t-top">
     <img src="/img/mv-logo-white.png" alt="MagVenture">
-    <div class="who"><span id="whoName"></span><span class="conn" id="conn">connecting…</span></div>
+    <div class="who">
+      <span id="whoName"></span><span class="conn" id="conn"></span>
+      <span class="lang" id="langBtns"><button type="button" data-lang="da">DA</button><button type="button" data-lang="en">EN</button></span>
+    </div>
   </header>
 
   <main class="t-main">
     <!-- Join -->
     <section id="v-join" hidden>
       <h1 class="brand-title">Top <span>20</span></h1>
-      <p>Pick a group name. One phone per group is enough.</p>
+      <p data-i18n="tm.pick"></p>
       <form id="joinForm" class="field" autocomplete="off">
-        <input id="joinName" maxlength="24" placeholder="Group name" autocapitalize="words" enterkeyhint="go">
-        <button class="btn" type="submit">Join the game</button>
+        <input id="joinName" maxlength="24" data-i18n-ph="tm.namePh" autocapitalize="words" enterkeyhint="go">
+        <button class="btn" type="submit" data-i18n="tm.join"></button>
       </form>
       <p class="err" id="joinErr"></p>
     </section>
 
     <!-- Lobby -->
     <section id="v-wait" hidden>
-      <div class="kicker">You're in</div>
+      <div class="kicker" data-i18n="tm.youreIn"></div>
       <h2 id="waitTitle"></h2>
-      <p id="waitText">Keep your eyes on the big screen. The host starts the first question soon.</p>
+      <p id="waitText" data-i18n="tm.waitText"></p>
     </section>
 
     <!-- Question -->
     <section id="v-question" hidden>
       <div class="kicker" id="qKicker"></div>
       <h2 id="qCat"></h2>
-      <p class="aim">Aim for <b>#20</b> = 20 points. #1 gives only 1 point.</p>
+      <p class="aim" id="aim"></p>
+      <p class="top-note" id="topNote" hidden></p>
       <form id="answerForm" class="field" autocomplete="off">
-        <input id="answerInput" maxlength="80" placeholder="Your group's answer" autocapitalize="words" enterkeyhint="send">
-        <button class="btn" type="submit" id="answerBtn">Send answer</button>
+        <input id="answerInput" maxlength="80" data-i18n-ph="tm.answerPh" autocapitalize="words" enterkeyhint="send">
+        <button class="btn" type="submit" id="answerBtn"></button>
       </form>
       <p class="err" id="answerErr"></p>
       <div class="sent" id="sent" hidden>
-        ✓ Sent: <b id="sentText"></b><br>
-        <small>You can change it until the host locks the answers.</small>
+        <span data-i18n="tm.sent"></span> <b id="sentText"></b><br>
+        <small data-i18n="tm.canChange"></small>
       </div>
     </section>
 
@@ -56,7 +60,7 @@
     <section id="v-watch" hidden>
       <div class="card watch">
         <div class="eyes">👀</div>
-        <h2>Look at the big screen!</h2>
+        <h2 data-i18n="tm.look"></h2>
         <p id="watchText"></p>
       </div>
     </section>
@@ -65,8 +69,8 @@
     <section id="v-result" hidden>
       <div class="card result" id="resultCard"></div>
       <div class="stat-row">
-        <div class="card"><div class="v" id="rScore">0</div><div class="l">Total points</div></div>
-        <div class="card"><div class="v" id="rPlace">–</div><div class="l">Place</div></div>
+        <div class="card"><div class="v" id="rScore">0</div><div class="l" data-i18n="tm.total"></div></div>
+        <div class="card"><div class="v" id="rPlace">–</div><div class="l" data-i18n="tm.place"></div></div>
       </div>
     </section>
 
@@ -77,7 +81,7 @@
   </main>
 
   <footer class="t-foot" id="foot" hidden>
-    Wrong group? <a href="#" id="leave">Switch group</a>
+    <span data-i18n="tm.wrong"></span> <a href="#" id="leave" data-i18n="tm.switch"></a>
   </footer>
 
   <script src="/socket.io/socket.io.js"></script>

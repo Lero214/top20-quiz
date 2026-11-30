@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="da">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -21,18 +21,18 @@
     <div class="lobby">
       <div>
         <h1 class="brand-title">Top <span>20</span></h1>
-        <p class="lead">Every question has a top-20 list. Find the answer at number&nbsp;20.</p>
+        <p class="lead" data-i18n="scr.lead"></p>
         <ul class="rules">
-          <li><b>#20</b> = 20 points. The jackpot.</li>
-          <li><b>#1</b> = only 1 point. Too easy.</li>
-          <li><b>✗</b> Not on the list = 0 points.</li>
-          <li><b>1×</b> One answer per group per question.</li>
+          <li data-i18n="scr.rule20"></li>
+          <li data-i18n="scr.rule1"></li>
+          <li data-i18n="scr.ruleX"></li>
+          <li data-i18n="scr.rule1x"></li>
         </ul>
       </div>
       <div class="join">
-        <div class="qr"><img id="qr" alt="QR code to join"></div>
+        <div class="qr"><img id="qr" data-i18n-alt="scr.qrAlt" alt=""></div>
         <div class="url" id="joinUrl"></div>
-        <p>Scan or type the link, then enter your group name</p>
+        <p data-i18n="scr.join"></p>
       </div>
     </div>
     <div class="lobby-teams" id="lobbyTeams"></div>
@@ -51,19 +51,19 @@
 
   <!-- Scoreboard -->
   <section class="s-view scores" id="v-scores" hidden>
-    <h2>Scoreboard</h2>
+    <h2 data-i18n="scr.scoreboard"></h2>
     <ol class="board" id="scoreList"></ol>
   </section>
 
   <!-- Final -->
   <section class="s-view final" id="v-final" hidden>
-    <div class="kicker">And the winner is</div>
+    <div class="kicker" data-i18n="scr.winnerIs"></div>
     <div class="winner" id="winner"></div>
     <div class="winner-pts" id="winnerPts"></div>
     <ol class="board" id="finalList"></ol>
   </section>
 
-  <div class="conn" id="conn">connecting…</div>
+  <div class="conn" id="conn"></div>
 
   <script src="/socket.io/socket.io.js"></script>
   <script src="/common.js"></script>

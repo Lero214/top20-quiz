@@ -37,9 +37,7 @@ function syncList(container, items) {
 /* ---------- lobby ---------- */
 function renderLobby(s) {
   syncList($('lobbyTeams'), s.teams.map((t) => ({ key: t.id, cls: 'chip' + (t.online ? '' : ' off'), html: esc(t.name) })));
-  $('lobbyFoot').textContent = s.teams.length
-    ? `${s.teams.length} group${s.teams.length > 1 ? 's' : ''} ready`
-    : 'Waiting for groups to join…';
+  $('lobbyFoot').textContent = s.teams.length ? t('scr.groupsReady', s.teams.length) : t('scr.waiting');
 }
 
 /* ---------- board ---------- */
@@ -51,30 +49,31 @@ let popRank = null;
 
 function stopTimer() { clearTimeout(timer); timer = null; }
 
-function buildSlots(n) {
+// One slot per place. Shared places show their range (16–20); the top-scoring slots get the orange frame.
+function buildSlots(slots, maxPoints) {
   const el = $('slots');
   el.innerHTML = '';
-  el.style.gridTemplateRows = `repeat(${Math.ceil(n / 2)}, 1fr)`;
-  for (let i = 1; i <= n; i++) {
+  el.style.gridTemplateRows = `repeat(${Math.ceil(slots.length / 2)}, 1fr)`;
+  slots.forEach((sl) => {
     const d = document.createElement('div');
-    d.className = 'slot' + (i === n ? ' target' : '');
-    d.innerHTML = `<span class="n">${i}</span><span class="a"></span><span class="t"></span>`;
+    d.className = 'slot' + (sl.points === maxPoints ? ' target' : '');
+    d.innerHTML = `<span class="n${sl.label.length > 2 ? ' tie' : ''}">${esc(sl.label)}</span><span class="a"></span><span class="t"></span>`;
     el.appendChild(d);
-  }
+  });
 }
 
 function syncBoard() {
   const s = S;
-  const key = s.q + ':' + s.size;
+  const key = s.q + ':' + s.slots.map((sl) => sl.label).join(',');
   if (key !== boardKey) {
     boardKey = key;
-    buildSlots(s.size);
+    buildSlots(s.slots, s.maxPoints);
     revealed = new Set();
     missesShown = false;
     stopTimer();
   }
-  $('qNum').textContent = `Question ${s.q + 1}`;
-  $('qCat').textContent = s.category || '';
+  $('qNum').textContent = t('question', s.q + 1) + (s.size !== 20 ? ` · ${t('topN', s.size)}` : '');
+  $('qCat').textContent = L(s.category);
 
   if (s.phase === 'question') {
     revealed.clear();
@@ -121,8 +120,9 @@ function paintBoard() {
     const listed = !hit && showAll && !!sl.name;
     el.classList.toggle('hit', hit);
     el.classList.toggle('listed', listed);
-    const a = hit || listed ? sl.name : '';
+    const a = hit || listed ? L(sl.name) : '';
     if (el.children[1].textContent !== a) el.children[1].textContent = a;
+    el.children[1].classList.toggle('long', a.length > 28);
     const t = hit ? sl.teams.map((n) => `<span>${esc(n)}</span>`).join('') : '';
     if (el.children[2].innerHTML !== t) el.children[2].innerHTML = t;
     if (popRank === sl.rank) {
@@ -134,7 +134,7 @@ function paintBoard() {
 
   const items = [];
   if (s.phase === 'question') {
-    items.push({ key: 'lbl-in', cls: 'label', html: `Answers in: ${s.submittedCount}/${s.teams.length}` });
+    items.push({ key: 'lbl-in', cls: 'label', html: t('scr.answersIn', { a: s.submittedCount, n: s.teams.length }) });
     s.teams.forEach((t) => items.push({
       key: 't' + t.id,
       cls: 'chip' + (t.submitted ? ' done' : '') + (t.online || t.submitted ? '' : ' off'),
@@ -142,14 +142,14 @@ function paintBoard() {
     }));
   } else if (missesShown && s.misses) {
     if (s.misses.length) {
-      items.push({ key: 'lbl-miss', cls: 'label', html: 'Not on the list' });
+      items.push({ key: 'lbl-miss', cls: 'label', html: t('notOnList') });
       s.misses.forEach((m) => items.push({
         key: 'm' + m.team,
         cls: 'miss',
-        html: `<b>${esc(m.team)}</b> ${m.text ? esc(m.text) : '<i>no answer</i>'}`,
+        html: `<b>${esc(m.team)}</b> ${m.text ? esc(m.text) : `<i>${t('scr.noAnswer')}</i>`}`,
       }));
     } else {
-      items.push({ key: 'lbl-all', cls: 'label', html: 'Every group made the list!' });
+      items.push({ key: 'lbl-all', cls: 'label', html: t('scr.allHit') });
     }
   }
   syncList($('boardFoot'), items);
@@ -266,22 +266,23 @@ function renderScores(s) {
   later(2600, () => slideTo(list, max));
 }
 function renderFinal(s) {
-  const key = 'final' + JSON.stringify(s.leaderboard);
+  const key = 'final' + LANG + JSON.stringify(s.leaderboard);
   if (key === scoresKey) return;
   scoresKey = key;
   const lb = s.leaderboard || [];
   const top = lb.filter((r) => r.place === 1);
   $('winner').textContent = top.length ? top.map((r) => r.name).join(' & ') : '—';
-  $('winnerPts').textContent = top.length ? `${top[0].score} points` : '';
+  $('winnerPts').textContent = top.length ? t('points', top[0].score) : '';
   $('finalList').innerHTML = boardRows(lb.map((r) => ({ ...r, round: null })), false);
 }
 
 /* ---------- main ---------- */
 function render(s) {
   S = s;
-  $('meta').textContent = s.phase === 'lobby' ? 'Get ready'
-    : s.phase === 'final' ? 'Final results'
-      : `Question ${s.q + 1} of ${s.total}`;
+  if (s.lang !== LANG) applyLang(s.lang); // the host picks the big screen's language
+  $('meta').textContent = s.phase === 'lobby' ? t('scr.ready')
+    : s.phase === 'final' ? t('scr.final')
+      : t('questionOf', { n: s.q + 1, total: s.total });
   if (s.phase !== 'scores' && s.phase !== 'final') scoresKey = null;
   if (s.phase !== 'scores') { rankingFor = null; clearSeq(); }
   if (s.phase === 'lobby') { show('lobby'); renderLobby(s); }
@@ -290,4 +291,5 @@ function render(s) {
   else if (s.phase === 'final') { show('final'); renderFinal(s); }
 }
 
+applyLang('da');
 connect(() => ({ role: 'screen' }), render);

@@ -1,4 +1,4 @@
-// Fixed sample questions used by test/simulate.js. Do not edit; the real ones live in questions.txt.
+// Fixed sample questions used by test/simulate.js. Do not edit; the placeholders for the app live in questions.txt.
 
 # Biggest countries in the world (by area)
 1. Russia | Russian Federation
@@ -109,3 +109,26 @@
 18. Missouri
 19. Oklahoma
 20. Washington | Washington State
+
+# Testspørgsmål med delte pladser
+#EN Test question with shared places
+> Dansk note
+>EN English note
+1. Æble = Apple
+2. Pære = Pear
+3. Banan = Banana
+4. Appelsin = Orange
+5. Citron = Lemon
+6. Blomme = Plum
+7. Kirsebær = Cherry
+8. Fersken = Peach
+9. Ananas = Pineapple
+10. Mango
+11. Melon
+12. Vindrue = Grape
+13. Abrikos = Apricot
+14. Figen = Fig
+15. Kiwi
+16-18. Jordbær = Strawberry
+16-18. Hindbær = Raspberry
+16-18. Blåbær = Blueberry | ~blåbær | ~blueberr

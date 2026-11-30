@@ -49,7 +49,7 @@ const call = (s, ev, data) => new Promise((r) => s.timeout(5000).emit(ev, data, 
       for (let i = 0; i < groups.length; i++) {
         const want = PATTERN[(i + s.q) % PATTERN.length];
         if (want === null) continue;
-        const text = want === 'miss' ? 'Atlantis' : list[Math.min(want, list.length) - 1];
+        const text = want === 'miss' ? 'Atlantis' : list[Math.min(want, list.length) - 1].name.da;
         await call(groups[i], 'submit', { text });
         await wait(120);
       }
